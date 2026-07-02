@@ -1,0 +1,1109 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>🚁 無人機足球計分板</title>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+    :root {
+      --blue:#1d4ed8; --blue-b:#60a5fa; --blue-d:rgba(29,78,216,.18);
+      --red:#b91c1c;  --red-b:#f87171;  --red-d:rgba(185,28,28,.18);
+      --brown:#92400e; --brown-b:#d97706;
+      --bg:#07071a; --sf:#0e0e24; --sf2:#16162e; --bdr:#1e1e40;
+      --text:#e2e8f0; --muted:#64748b;
+    }
+    html { height: 100%; height: 100dvh; }
+    html,body { overflow:hidden; width:100%; max-width:100vw; overflow-x:hidden;
+      font-family:'Helvetica Neue',Arial,'PingFang TC','Microsoft JhengHei',sans-serif;
+      background:var(--bg); color:var(--text);
+      -webkit-tap-highlight-color:transparent; user-select:none; }
+    body { height: 100%; height: 100dvh; }
+    body { display:flex; flex-direction:column; }
+
+    /* ── HEADER ── */
+    header { flex-shrink:0; background:var(--sf); border-bottom:1px solid var(--bdr);
+      padding:6px 12px;
+      padding-top: calc(6px + env(safe-area-inset-top));
+      padding-left: calc(12px + env(safe-area-inset-left));
+      padding-right: calc(12px + env(safe-area-inset-right));
+      display:flex; align-items:center; gap:8px;
+      flex-wrap:wrap; row-gap:5px; max-width:100%; }
+    .hd-title { font-size:.82rem; font-weight:700; color:#7c8fb5; white-space:nowrap;
+      flex-shrink:1; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+    .period-ctrl { display:flex; align-items:center; gap:5px; }
+    .match-info { display:flex; align-items:center; gap:6px; margin-right:auto; margin-left:8px;
+      min-width:0; flex-shrink:1; }
+    .team-tag { font-size:.78rem; font-weight:800; padding:2px 8px; border-radius:6px;
+      cursor:pointer; border:1px solid transparent; transition:all .15s; white-space:nowrap; }
+    .team-tag.blue { color:var(--blue-b); border-color:rgba(96,165,250,.3); background:rgba(29,78,216,.15); }
+    .team-tag.red  { color:var(--red-b);  border-color:rgba(248,113,113,.3); background:rgba(185,28,28,.15); }
+    .team-tag:hover { filter:brightness(1.25); border-color:currentColor; }
+    .vs-dot { font-size:.7rem; color:var(--muted); font-weight:700; }
+    .icon-btn { background:var(--sf2); border:1px solid var(--bdr); color:var(--muted);
+      width:28px; height:28px; border-radius:6px; cursor:pointer; font-size:.8rem;
+      display:flex; align-items:center; justify-content:center; transition:all .12s; }
+    .icon-btn:hover  { background:var(--bdr); color:var(--text); }
+    .icon-btn:active { transform:scale(.85); }
+    #periodDisplay   { font-size:.9rem; font-weight:700; min-width:52px; text-align:center; }
+    .sync-badge { padding:3px 8px; border-radius:20px; font-size:.63rem; font-weight:700; border:1px solid transparent; white-space:nowrap; }
+    .sync-badge.offline    { background:#111128; color:#475569; border-color:#1e1e40; }
+    .sync-badge.connecting { background:#111128; color:#818cf8; border-color:#3730a3; }
+    .sync-badge.connected  { background:#052e16; color:#4ade80; border-color:#166534; }
+    .sync-badge.error      { background:#2d0f0f; color:#f87171; border-color:#7f1d1d; }
+    #fullscreenBtn { background:var(--sf2); border:1px solid var(--bdr); color:var(--muted);
+      padding:4px 9px; border-radius:6px; cursor:pointer; font-size:.68rem; transition:all .12s; }
+    #fullscreenBtn:hover { background:var(--bdr); color:var(--text); }
+
+    /* ── TIMER BAR ── */
+    .timer-bar { flex-shrink:0; background:var(--sf2); border-bottom:1px solid var(--bdr);
+      padding:5px 12px; display:flex; align-items:center; justify-content:center; gap:10px; }
+    #timerDisplay { font-size:clamp(1.4rem,5vw,2.4rem); font-weight:900;
+      font-variant-numeric:tabular-nums; letter-spacing:2px; color:var(--text);
+      min-width:110px; text-align:center; transition:color .3s; }
+    #timerDisplay.warn   { color:#fbbf24; }
+    #timerDisplay.danger { color:#f87171; animation:pulse .8s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.45} }
+    .timer-btn { background:var(--sf); border:1px solid var(--bdr); color:var(--muted);
+      padding:5px 13px; border-radius:7px; cursor:pointer; font-size:.88rem; font-weight:700; transition:all .12s; }
+    .timer-btn:hover  { background:var(--bdr); color:var(--text); }
+    .timer-btn:active { transform:scale(.9); }
+    .timer-btn.go     { background:#14532d; color:#4ade80; border-color:#166534; }
+    .timer-btn.pause  { background:#291a00; color:#fbbf24; border-color:#78350f; }
+    .dur-ctrl { font-size:.65rem; color:var(--muted); display:flex; align-items:center; gap:4px; }
+    .dur-ctrl input { background:var(--sf); border:1px solid var(--bdr); color:var(--text);
+      padding:3px 5px; border-radius:5px; width:44px; font-size:.7rem; text-align:center; }
+
+    /* ══════════════════════════════════════
+       SCOREBOARD
+       ══════════════════════════════════════ */
+    .scoreboard { flex:1; display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
+      align-items:center; padding:8px 8px 4px; gap:0; min-height:0; }
+
+    .team-panel { display:flex; flex-direction:column; align-items:center;
+      gap:0; border-radius:14px; padding:8px 6px; height:100%; justify-content:space-between; }
+    .blue-panel { background:var(--blue-d); }
+    .red-panel  { background:var(--red-d); }
+    .score-center { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; width:100%; }
+
+    .team-name { font-size:clamp(1.4rem,4vw,2.8rem); font-weight:900; letter-spacing:4px; margin-bottom:2px; }
+    .blue-panel .team-name { color:var(--blue-b); }
+    .red-panel  .team-name { color:var(--red-b); }
+
+    /* Big goal-count score */
+    .big-score { font-size:clamp(3rem,min(12vw,16vh),10rem); font-weight:900; line-height:1;
+      font-variant-numeric:tabular-nums; transition:transform .12s; margin-bottom:6px; }
+    .big-score.pop { transform:scale(1.2); }
+    .blue-panel .big-score { color:var(--blue-b); text-shadow:0 0 60px rgba(96,165,250,.5); }
+    .red-panel  .big-score { color:var(--red-b);  text-shadow:0 0 60px rgba(248,113,113,.5); }
+
+    /* ──── DEDUCTION CALCULATION (prominent) ──── */
+    .calc-band {
+      display:flex; align-items:stretch; gap:3px;
+      background:rgba(0,0,0,.25); border-radius:10px;
+      padding:4px; border:1px solid rgba(255,255,255,.08);
+      width:100%; margin-top:auto;
+    }
+    .calc-cell {
+      flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center;
+      border-radius:7px; padding:4px 2px; min-width:0; overflow:hidden;
+    }
+    .cc-goal   { background:rgba(96,165,250,.2);  border:1px solid rgba(96,165,250,.4); }
+    .cc-foul   { background:rgba(251,146,60,.18); border:1px solid rgba(251,146,60,.4); }
+    .cc-result { background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.25); }
+
+    .calc-cell .cv { /* value */
+      font-size:clamp(1.1rem,2.8vw,1.6rem); font-weight:900;
+      font-variant-numeric:tabular-nums; line-height:1.05;
+    }
+    .cc-goal   .cv { color:#fff; }
+    .red-panel .cc-goal .cv { color:#fff; }
+    .cc-foul   .cv { color:#fff; }
+    .cc-result .cv { color:#fff; }
+
+    .calc-cell .cl { /* label */
+      font-size:clamp(.48rem,1.1vw,.62rem); color:#f1f5f9;
+      margin-top:1px; white-space:nowrap; text-align:center;
+    }
+    .calc-op { /* − and = */
+      display:flex; align-items:center; justify-content:center;
+      font-size:clamp(.9rem,2vw,1.2rem); color:var(--muted); font-weight:700;
+      flex-shrink:0; padding:0 1px;
+    }
+
+    .vs { font-size:clamp(1.8rem,5vw,4rem); font-weight:900; color:#1a1a38; padding:0 6px; align-self:center; }
+
+    /* ══════════════════════════════════════
+       CONTROLS — 上排得分 / 下排違規
+       ══════════════════════════════════════ */
+    .controls { flex-shrink:0; background:var(--sf); border-top:1px solid var(--bdr);
+      padding:5px 8px; display:flex; flex-direction:column; gap:4px; }
+
+    /* 上排：得分按鈕（2個，較大） */
+    .score-row { display:flex; gap:6px; align-items:stretch; }
+    /* 下排：違規按鈕（4個，較小） */
+    .foul-row  { display:flex; gap:4px; align-items:stretch; }
+
+    .bar-sep { width:2px; background:var(--bdr); border-radius:2px; flex-shrink:0; align-self:stretch; margin:0 2px; }
+
+    .ev-wrap { flex:1; min-width:0; display:flex; flex-direction:column; align-items:center; gap:3px; }
+
+    /* 得分按鈕：更高更醒目 */
+    .ev-btn {
+      width:100%; border:2px solid transparent; border-radius:12px; cursor:pointer; padding:6px 4px;
+      display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
+      flex:1;
+      transition:transform .08s, box-shadow .08s, filter .08s;
+      -webkit-tap-highlight-color:transparent;
+      position:relative;
+    }
+    .ev-btn.score-btn { padding:8px 4px; border-radius:14px; }
+    .ev-btn:active { transform:translateY(3px); filter:brightness(1.2); }
+
+    .c-blue  { background:var(--blue); color:#fff;
+      box-shadow:0 5px 0 #112e7a, inset 0 1px 0 rgba(255,255,255,.18); }
+    .c-blue:hover  { background:#2563eb; }
+    .c-blue:active { box-shadow:0 2px 0 #112e7a, inset 0 1px 0 rgba(255,255,255,.18); }
+
+    .c-red   { background:var(--red); color:#fff;
+      box-shadow:0 5px 0 #6b0f0f, inset 0 1px 0 rgba(255,255,255,.15); }
+    .c-red:hover   { background:#dc2626; }
+    .c-red:active  { box-shadow:0 2px 0 #6b0f0f, inset 0 1px 0 rgba(255,255,255,.15); }
+
+    .c-brown { background:var(--brown); color:#fff;
+      box-shadow:0 5px 0 #4a1f04, inset 0 1px 0 rgba(255,255,255,.15); }
+    .c-brown:hover { background:#a16207; }
+    .c-brown:active { box-shadow:0 2px 0 #4a1f04, inset 0 1px 0 rgba(255,255,255,.15); }
+
+    .c-gb { background:rgba(29,78,216,.18); color:var(--blue-b);
+      border:2px solid rgba(96,165,250,.5);
+      box-shadow:0 5px 0 rgba(17,46,122,.5); }
+    .c-gb:hover  { background:rgba(29,78,216,.28); }
+    .c-gb:active { box-shadow:0 2px 0 rgba(17,46,122,.5); }
+
+    .c-gr { background:rgba(185,28,28,.18); color:var(--red-b);
+      border:2px solid rgba(248,113,113,.5);
+      box-shadow:0 5px 0 rgba(107,15,15,.5); }
+    .c-gr:hover  { background:rgba(185,28,28,.28); }
+    .c-gr:active { box-shadow:0 2px 0 rgba(107,15,15,.5); }
+
+    /* Signal icon SVG */
+    .sig-icon { width:clamp(44px,10vw,68px); height:auto; display:block; }
+
+    .ev-code   { font-size:clamp(.52rem,1.1vw,.68rem); font-weight:900; opacity:.65; letter-spacing:.4px; }
+    .ev-name   { font-size:clamp(.58rem,1.3vw,.78rem); font-weight:800; line-height:1.15; text-align:center; color:#fff; }
+    .ev-signal { font-size:clamp(.54rem,1.2vw,.78rem); font-weight:900; opacity:1;
+      display:inline-flex; align-items:center; justify-content:center; gap:3px;
+      padding:2px 6px; border-radius:14px; letter-spacing:0; line-height:1.25;
+      max-width:100%; text-align:center; white-space:nowrap; }
+    .ev-signal .fg { display:inline-block; font-size:1.2em; transform-origin:50% 88%; }
+    /* 下排違規按鈕較窄：縮小訊號標籤確保「舉旗（左手）/搖旗（右手）」一行不換行 */
+    .foul-row .ev-signal { font-size:clamp(.44rem,2vw,.66rem); padding:2px 4px; gap:2px; }
+    .foul-row .ev-signal .fg { font-size:1em; }
+    /* 舉旗：靜止高舉，微微向上頂（強調「定住」）；藍底膠囊 */
+    .sig-raise { color:#bfdbfe; background:rgba(96,165,250,.16); border:1px solid rgba(96,165,250,.45); }
+    .sig-raise .fg { animation:fgRaise 1.8s ease-in-out infinite; }
+    @keyframes fgRaise { 0%,100%{ transform:translateY(1px); } 50%{ transform:translateY(-2px); } }
+    /* 搖旗：左右快速大幅擺動（強調「搖」）；橙底膠囊 */
+    .sig-wave { color:#fed7aa; background:rgba(251,146,60,.2); border:1px solid rgba(251,146,60,.6); }
+    .sig-wave .fg { animation:fgWave .4s ease-in-out infinite; }
+    @keyframes fgWave { 0%{ transform:rotate(-22deg); } 50%{ transform:rotate(22deg); } 100%{ transform:rotate(-22deg); } }
+    @media (prefers-reduced-motion: reduce){ .sig-raise .fg, .sig-wave .fg { animation:none; } }
+    .ev-key { display:inline-block; font-size:.6rem; font-weight:900; letter-spacing:.5px;
+      background:rgba(0,0,0,.3); border:1px solid rgba(255,255,255,.18);
+      border-radius:4px; padding:1px 5px; opacity:.75; font-family:monospace; }
+    .ev-count  { font-size:clamp(.9rem,2.2vw,1.35rem); font-weight:900;
+      font-variant-numeric:tabular-nums; background:rgba(0,0,0,.22);
+      padding:0 8px; border-radius:6px; min-width:28px; text-align:center; color:#fff; }
+
+    .undo-btn { width:100%; background:var(--sf2); border:1px solid var(--bdr); border-radius:7px;
+      cursor:pointer; color:var(--muted); font-size:.72rem; font-weight:700;
+      padding:3px 0; transition:all .12s; flex-shrink:0; }
+    .undo-btn:hover  { background:var(--bdr); color:var(--text); }
+    .undo-btn:active { transform:scale(.88); }
+
+    /* ── BOTTOM BAR ── */
+    .bottom-bar { flex-shrink:0; background:var(--bg); border-top:1px solid var(--bdr);
+      padding:5px 8px;
+      padding-bottom: calc(5px + env(safe-area-inset-bottom));
+      padding-left: calc(8px + env(safe-area-inset-left));
+      padding-right: calc(8px + env(safe-area-inset-right));
+      display:flex; align-items:center; gap:5px;
+      overflow-x:auto; -webkit-overflow-scrolling:touch; scrollbar-width:none; }
+    .bottom-bar::-webkit-scrollbar { display:none; }
+    .room-pill { flex-shrink:0; background:var(--sf); border:1px solid var(--bdr); color:var(--muted);
+      font-size:.6rem; font-family:monospace; padding:5px 9px; border-radius:7px;
+      cursor:pointer; white-space:nowrap; max-width:160px; overflow:hidden; text-overflow:ellipsis;
+      transition:border-color .2s; }
+    .room-pill:hover { border-color:#4f46e5; color:#818cf8; }
+    .sm-btn { background:var(--sf2); border:1px solid var(--bdr); color:var(--muted);
+      padding:5px 10px; border-radius:6px; cursor:pointer; font-size:.66rem; white-space:nowrap; transition:all .12s; }
+    .sm-btn:hover  { background:var(--bdr); color:var(--text); }
+    .sm-btn:active { transform:scale(.93); }
+    .sm-btn.danger:hover { background:#2d0f0f; color:#f87171; border-color:#7f1d1d; }
+
+    /* ── QR MODAL ── */
+    .qr-box { text-align:center; }
+    .qr-box canvas, .qr-box img { border-radius:10px; margin:0 auto; display:block; background:#fff; padding:8px; }
+    .qr-code-id { font-size:1.4rem; font-weight:900; letter-spacing:6px;
+      color:var(--text); margin-top:10px; font-family:monospace; }
+    .qr-hint { font-size:.7rem; color:var(--muted); margin-top:4px; }
+    .room-input-row { display:flex; gap:8px; margin-top:4px; }
+    .room-input-row input { flex:1; background:var(--sf2); border:1px solid var(--bdr);
+      color:var(--text); padding:8px 12px; border-radius:8px; font-size:1rem;
+      font-family:monospace; letter-spacing:4px; text-transform:uppercase; text-align:center;
+      font-weight:800; outline:none; }
+    .room-input-row input:focus { border-color:#4f46e5; }
+    .room-input-row button { background:#1d4ed8; color:#fff; border:none;
+      padding:8px 16px; border-radius:8px; cursor:pointer; font-size:.82rem;
+      font-weight:700; transition:all .12s; white-space:nowrap; }
+    .room-input-row button:hover { background:#2563eb; }
+    .room-input-row button:active { transform:scale(.95); }
+
+    /* ── OFFLINE MODAL ── */
+    .modal-backdrop { position:fixed; inset:0; background:rgba(0,0,0,.65);
+      display:flex; align-items:center; justify-content:center;
+      z-index:300; opacity:0; pointer-events:none; transition:opacity .2s; }
+    .modal-backdrop.open { opacity:1; pointer-events:auto; }
+    .modal-box { background:var(--sf); border:1px solid var(--bdr); border-radius:16px;
+      padding:20px; max-width:340px; width:90%; display:flex; flex-direction:column; gap:14px; }
+    .modal-title { font-size:1rem; font-weight:900; color:var(--text); display:flex; align-items:center; gap:8px; }
+    .modal-section { display:flex; flex-direction:column; gap:5px; }
+    .modal-label { font-size:.65rem; font-weight:900; letter-spacing:.8px; color:var(--muted); text-transform:uppercase; }
+    .modal-body { font-size:.78rem; color:var(--text); line-height:1.6; }
+    .modal-body b { color:#60a5fa; font-weight:800; }
+    .modal-close { align-self:flex-end; background:var(--sf2); border:1px solid var(--bdr);
+      color:var(--muted); padding:6px 18px; border-radius:8px; cursor:pointer;
+      font-size:.78rem; font-weight:700; transition:all .12s; }
+    .modal-close:hover { background:var(--bdr); color:var(--text); }
+
+    /* ── 窄螢幕微調（小尺寸手機，避免擠壓 / 被截掉） ── */
+    @media (max-width:390px){
+      header { padding-left:calc(8px + env(safe-area-inset-left));
+        padding-right:calc(8px + env(safe-area-inset-right)); gap:6px; }
+      .scoreboard { padding:6px 5px 3px; }
+      .team-panel { padding:6px 4px; }
+      .vs { padding:0 3px; }
+      .calc-band { gap:2px; padding:3px; }
+      .calc-cell { padding:3px 1px; }
+      .controls { padding:5px 5px; }
+      .score-row { gap:6px; }
+      .foul-row { gap:4px; }
+      .bar-sep { margin:0 1px; }
+      .bottom-bar { gap:4px; }
+    }
+
+    /* ── 矮螢幕微調（手機含 Safari 上下工具列，可用高度被壓縮） ── */
+    @media (max-height:700px){
+      .scoreboard { padding:6px 8px 4px; }
+      .team-name { font-size:clamp(1.1rem,3.4vh,2rem); margin-bottom:0; }
+      .big-score { margin-bottom:10px; }
+      .calc-band { margin-top:12px; }   /* 與大比分之間保留明確間距 */
+      .controls { gap:3px; padding:4px 8px; }
+      .ev-btn.score-btn { padding:6px 4px; }
+      .ev-btn { gap:2px; }
+      .undo-btn { padding:2px 0; font-size:.68rem; }
+      .timer-bar { padding:4px 12px; }
+    }
+
+    /* ── FULLSCREEN ── */
+    body.fs-mode .controls, body.fs-mode .bottom-bar, body.fs-mode .dur-ctrl { display:none; }
+    body.fs-mode .scoreboard { padding:4px 10px; }
+    body.fs-mode .timer-bar  { padding:3px 12px; }
+    body.fs-mode #fullscreenBtn { background:#1d4ed8; color:white; border-color:#2563eb; }
+
+    /* ── HISTORY PANEL ── */
+    .history-panel { flex-shrink:0; background:var(--sf); border-top:1px solid var(--bdr);
+      max-height:0; overflow:hidden; transition:max-height .3s ease; }
+    .history-panel.open { max-height:220px; }
+    .history-inner { padding:8px 10px; overflow-y:auto; max-height:220px; }
+    .history-inner::-webkit-scrollbar { width:4px; }
+    .history-inner::-webkit-scrollbar-thumb { background:var(--bdr); border-radius:2px; }
+    .history-empty { font-size:.7rem; color:var(--muted); text-align:center; padding:18px 0; }
+    .hist-row { display:flex; align-items:center; gap:8px; padding:5px 0;
+      border-bottom:1px solid var(--bdr); font-size:.72rem; }
+    .hist-row:last-child { border-bottom:none; }
+    .hist-time { color:var(--muted); white-space:nowrap; min-width:80px; }
+    .hist-period { color:var(--muted); min-width:52px; }
+    .hist-score { flex:1; display:flex; align-items:center; gap:6px; font-weight:700; }
+    .hist-blue { color:var(--blue-b); }
+    .hist-red  { color:var(--red-b); }
+    .hist-detail { color:var(--muted); font-size:.63rem; }
+    .hist-vs { color:#3a3a5c; }
+    .hist-winner { font-size:.63rem; padding:2px 6px; border-radius:4px; font-weight:800; }
+    .hist-winner.blue { background:rgba(29,78,216,.25); color:var(--blue-b); }
+    .hist-winner.red  { background:rgba(185,28,28,.25);  color:var(--red-b); }
+    .hist-winner.draw { background:rgba(100,116,139,.2); color:var(--muted); }
+
+    /* ── TOAST ── */
+    .toast { position:fixed; bottom:60px; left:50%; transform:translateX(-50%) translateY(12px);
+      background:#1e293b; color:var(--text); padding:8px 16px; border-radius:9px;
+      font-size:.78rem; opacity:0; transition:all .25s; pointer-events:none;
+      border:1px solid #334155; z-index:200; white-space:nowrap; }
+    .toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+  </style>
+</head>
+<body>
+
+<!-- ── HEADER ── -->
+<header>
+  <div class="hd-title">🚁 無人機足球</div>
+  <div class="period-ctrl">
+    <button class="icon-btn" onclick="changePeriod(-1)">◀</button>
+    <div id="periodDisplay">A 賽場</div>
+    <button class="icon-btn" onclick="changePeriod(1)">▶</button>
+  </div>
+  <div class="match-info">
+    <span class="team-tag blue" id="headerTeamA" onclick="editTeam('a')" title="點擊修改隊名">藍隊</span>
+    <span class="vs-dot">vs</span>
+    <span class="team-tag red" id="headerTeamB" onclick="editTeam('b')" title="點擊修改隊名">紅隊</span>
+  </div>
+  <div id="syncBadge" class="sync-badge connecting">📡 連線中...</div>
+  <button id="fullscreenBtn" onclick="toggleFullscreen()">⛶ 全螢幕 <span style="font-size:.58rem;opacity:.55;font-family:monospace;">F</span></button>
+</header>
+
+<!-- ── TIMER BAR ── -->
+<div class="timer-bar">
+  <div class="dur-ctrl">時長(分):
+    <input type="number" id="durationInput" value="3" min="1" max="99" onchange="setDuration(this.value)">
+  </div>
+  <button id="timerStartBtn" class="timer-btn go" onclick="toggleTimer()">▶ 開始 <span style="font-size:.58rem;opacity:.55;font-family:monospace;">Space</span></button>
+  <div id="timerDisplay">03:00</div>
+  <button class="timer-btn" onclick="resetTimer(false)">↺ 重置</button>
+</div>
+
+<!-- ══════════════════════════════════════
+     SCOREBOARD  —  Big score + Deduction calc
+     ══════════════════════════════════════ -->
+<div class="scoreboard">
+
+  <!-- ★ 藍隊 ★ -->
+  <div class="team-panel blue-panel">
+    <div class="score-center">
+      <div class="team-name" id="scoreTeamA">藍隊</div>
+      <div class="big-score" id="blueScore">0</div>
+    </div>
+
+    <!-- 扣分計算帶 -->
+    <div class="calc-band">
+      <div class="calc-cell cc-goal">
+        <div class="cv" id="fba1">0</div>
+        <div class="cl">得分</div>
+      </div>
+      <div class="calc-op">−</div>
+      <div class="calc-cell cc-foul">
+        <div class="cv" id="fba2">0</div>
+        <div class="cl">進攻違規</div>
+      </div>
+      <div class="calc-op">−</div>
+      <div class="calc-cell cc-foul">
+        <div class="cv" id="fba3">0</div>
+        <div class="cl">防守違規</div>
+      </div>
+      <div class="calc-op">=</div>
+      <div class="calc-cell cc-result">
+        <div class="cv" id="fbaR">0</div>
+        <div class="cl">最終</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="vs">:</div>
+
+  <!-- ★ 紅隊 ★ -->
+  <div class="team-panel red-panel">
+    <div class="score-center">
+      <div class="team-name" id="scoreTeamB">紅隊</div>
+      <div class="big-score" id="redScore">0</div>
+    </div>
+
+    <div class="calc-band">
+      <div class="calc-cell cc-goal">
+        <div class="cv" id="fbb1">0</div>
+        <div class="cl">得分</div>
+      </div>
+      <div class="calc-op">−</div>
+      <div class="calc-cell cc-foul">
+        <div class="cv" id="fbb2">0</div>
+        <div class="cl">進攻違規</div>
+      </div>
+      <div class="calc-op">−</div>
+      <div class="calc-cell cc-foul">
+        <div class="cv" id="fbb3">0</div>
+        <div class="cl">防守違規</div>
+      </div>
+      <div class="calc-op">=</div>
+      <div class="calc-cell cc-result">
+        <div class="cv" id="fbbR">0</div>
+        <div class="cl">最終</div>
+      </div>
+    </div>
+  </div>
+
+</div><!-- .scoreboard -->
+
+<!-- ══════════════════════════════════════
+     CONTROLS
+     上排：A1 藍得分（左手舉旗）｜ B1 紅得分（右手舉旗）
+     下排：B3 紅防守違規 ｜ A2 藍進攻違規 ‖ B2 紅進攻違規 ｜ A3 藍防守違規
+     ══════════════════════════════════════ -->
+<div class="controls">
+
+  <!-- ▲ 上排：得分按鈕 ▲ -->
+  <div class="score-row">
+
+    <!-- A1 藍得分 ── 右手 舉旗 -->
+    <div class="ev-wrap">
+      <button class="ev-btn score-btn c-blue" onclick="score('a1',1)">
+        <span class="ev-signal sig-raise"><span class="fg">🚩</span> 舉旗（右手）</span>
+        <span class="ev-name">藍得分</span>
+        <span class="ev-count" id="va1">0</span>
+        <span class="ev-key">W</span>
+      </button>
+      <button class="undo-btn" onclick="score('a1',-1)">↩ 撤銷</button>
+    </div>
+
+    <!-- B1 紅得分 ── 右手 舉旗 -->
+    <div class="ev-wrap">
+      <button class="ev-btn score-btn c-red" onclick="score('b1',1)">
+        <span class="ev-signal sig-raise"><span class="fg">🚩</span> 舉旗（右手）</span>
+        <span class="ev-name">紅得分</span>
+        <span class="ev-count" id="vb1">0</span>
+        <span class="ev-key">I</span>
+      </button>
+      <button class="undo-btn" onclick="score('b1',-1)">↩ 撤銷</button>
+    </div>
+
+  </div><!-- .score-row -->
+
+  <!-- ▼ 下排：違規按鈕（B3 A2 ‖ B2 A3）▼ -->
+  <div class="foul-row">
+
+    <!-- B3 紅防守違規 ── 左手 舉旗 -->
+    <div class="ev-wrap">
+      <button class="ev-btn c-brown" onclick="score('b3',1)">
+        <span class="ev-signal sig-raise"><span class="fg">🚩</span> 舉旗（左手）</span>
+        <span class="ev-name">紅防守違規</span>
+        <span class="ev-count" id="vb3">0</span>
+        <span class="ev-key">A</span>
+      </button>
+      <button class="undo-btn" onclick="score('b3',-1)">↩ 撤銷</button>
+    </div>
+
+    <!-- A2 藍進攻違規 ── 左手 搖搖 -->
+    <div class="ev-wrap">
+      <button class="ev-btn c-gb" onclick="score('a2',1)">
+        <span class="ev-signal sig-wave"><span class="fg">🚩</span> 搖旗（右手）</span>
+        <span class="ev-name">藍進攻違規</span>
+        <span class="ev-count" id="va2">0</span>
+        <span class="ev-key">D</span>
+      </button>
+      <button class="undo-btn" onclick="score('a2',-1)">↩ 撤銷</button>
+    </div>
+
+    <div class="bar-sep"></div>
+
+    <!-- A3 藍防守違規 ── 左手 舉旗 -->
+    <div class="ev-wrap">
+      <button class="ev-btn c-brown" onclick="score('a3',1)">
+        <span class="ev-signal sig-raise"><span class="fg">🚩</span> 舉旗（左手）</span>
+        <span class="ev-name">藍防守違規</span>
+        <span class="ev-count" id="va3">0</span>
+        <span class="ev-key">J</span>
+      </button>
+      <button class="undo-btn" onclick="score('a3',-1)">↩ 撤銷</button>
+    </div>
+
+    <!-- B2 紅進攻違規 ── 右手 搖旗 -->
+    <div class="ev-wrap">
+      <button class="ev-btn c-gr" onclick="score('b2',1)">
+        <span class="ev-signal sig-wave"><span class="fg">🚩</span> 搖旗（右手）</span>
+        <span class="ev-name">紅進攻違規</span>
+        <span class="ev-count" id="vb2">0</span>
+        <span class="ev-key">L</span>
+      </button>
+      <button class="undo-btn" onclick="score('b2',-1)">↩ 撤銷</button>
+    </div>
+
+  </div><!-- .foul-row -->
+
+</div><!-- .controls -->
+
+<!-- ── HISTORY PANEL ── -->
+<div class="history-panel" id="historyPanel">
+  <div class="history-inner" id="historyInner">
+    <div class="history-empty">尚無記錄，計時歸零後自動儲存</div>
+  </div>
+</div>
+
+<!-- ── BOTTOM BAR ── -->
+<div class="bottom-bar">
+  <div class="room-pill" id="roomPill" onclick="copyLink()">🔗 載入中...</div>
+  <button class="sm-btn" onclick="openQrModal()">🔗 分享／加入</button>
+  <button class="sm-btn" onclick="recordGame()">✍️ 存記錄 <span style="font-size:.58rem;opacity:.6;font-family:monospace;">R</span></button>
+  <button class="sm-btn" id="historyBtn" onclick="toggleHistory()">📜 歷史</button>
+  <button class="sm-btn" onclick="openOfflineModal()">📶 斷網說明</button>
+  <button class="sm-btn danger" onclick="resetAll()">↺ 重置</button>
+</div>
+<div class="toast" id="toast"></div>
+
+<!-- ── QR MODAL ── -->
+<div class="modal-backdrop" id="qrModal" onclick="closeQrModal(event)">
+  <div class="modal-box">
+    <div class="modal-title">🔗 加入同一場次</div>
+
+    <div class="qr-box">
+      <div id="qrcode"></div>
+      <div class="qr-code-id" id="qrGameId"></div>
+      <div class="qr-hint">掃 QR Code 或輸入房間碼加入同步</div>
+    </div>
+
+    <div class="modal-section">
+      <div class="modal-label">輸入房間碼加入</div>
+      <div class="room-input-row">
+        <input id="roomInput" maxlength="6" placeholder="XXXXXX"
+          oninput="this.value=this.value.toUpperCase()"
+          onkeydown="if(event.key==='Enter') joinRoom()">
+        <button onclick="joinRoom()">進入</button>
+      </div>
+    </div>
+
+    <button class="modal-close" onclick="closeQrModal()">關閉</button>
+  </div>
+</div>
+
+<!-- ── OFFLINE MODAL ── -->
+<div class="modal-backdrop" id="offlineModal" onclick="closeOfflineModal(event)">
+  <div class="modal-box">
+    <div class="modal-title">📶 斷網怎麼辦？</div>
+
+    <div class="modal-section">
+      <div class="modal-label">方案一 — 自動快取</div>
+      <div class="modal-body">
+        系統已啟用 <b>離線快取</b>，斷網後分數不會消失，繼續正常計分即可。
+        重新連線後，資料會 <b>自動同步</b> 回雲端。
+      </div>
+    </div>
+
+    <div class="modal-section">
+      <div class="modal-label">方案二 — 開手機熱點</div>
+      <div class="modal-body">
+        場地網路不穩時，用一支手機 <b>開 4G/5G 熱點</b>，
+        讓所有計分裝置連上同一熱點，即可繞過場地網路繼續同步。
+      </div>
+    </div>
+
+    <div class="modal-section">
+      <div class="modal-label">方案三 — 歷史記錄暫存</div>
+      <div class="modal-body">
+        離線期間按「✍️ 存記錄」，紀錄會 <b>暫存在本機</b>。
+        重新上線後系統會 <b>自動上傳</b> 所有離線期間的記錄，不會遺漏。
+      </div>
+    </div>
+
+    <button class="modal-close" onclick="closeOfflineModal()">我知道了</button>
+  </div>
+</div>
+
+<script>
+/* ── GAME ID ── */
+const params = new URLSearchParams(location.search);
+let gameId = params.get('game');
+if (!gameId) {
+  gameId = Math.random().toString(36).slice(2,8).toUpperCase();
+  const u = new URL(location.href); u.searchParams.set('game',gameId);
+  history.replaceState({},'',u);
+}
+document.getElementById('roomPill').textContent =
+  '🔗 房間碼: '+gameId+'  ｜  複製連結，其他裝置開同一連結即可同步';
+
+/* ── STATE ── */
+const S = { a1:0,a2:0,a3:0,b1:0,b2:0,b3:0,period:1,
+            timerSec:180,timerRunning:false,timerStartAt:null,timerDuration:180,
+            teamA:'藍隊',teamB:'紅隊' };
+
+/* ── AUDIO ── */
+const _ac = (()=>{ try{ return new(window.AudioContext||window.webkitAudioContext)(); }catch(e){ return null; } })();
+function beep(f,d,t='sine',v=.4,dl=0){
+  try{
+    if(!_ac) return;
+    if(_ac.state==='suspended') _ac.resume();
+    const o=_ac.createOscillator(),g=_ac.createGain();
+    o.connect(g);g.connect(_ac.destination);
+    o.type=t;o.frequency.value=f;
+    g.gain.setValueAtTime(v,_ac.currentTime+dl);
+    g.gain.linearRampToValueAtTime(0,_ac.currentTime+dl+d);
+    o.start(_ac.currentTime+dl);o.stop(_ac.currentTime+dl+d+.05);
+  }catch(e){}
+}
+function playGoal()  { beep(880,.07);beep(1100,.07,'sine',.4,.09);beep(1320,.22,'sine',.5,.18); }
+function playFoul()  { beep(220,.12,'sawtooth',.5);beep(170,.22,'sawtooth',.4,.15); }
+function playBuzzer(){ [0,380,760].forEach(d=>setTimeout(()=>beep(440,.28,'square',.6),d)); }
+function playWarn()  { beep(660,.1,'sine',.3); }
+
+/* ── RENDER ── */
+function render(){
+  const A = S.a1-S.a2-S.a3;
+  const B = S.b1-S.b2-S.b3;
+
+  // 大數字 = 得分次數
+  document.getElementById('blueScore').textContent = S.a1;
+  document.getElementById('redScore').textContent  = S.b1;
+
+  // 扣分計算欄位
+  document.getElementById('fba1').textContent = S.a1;
+  document.getElementById('fba2').textContent = S.a2;
+  document.getElementById('fba3').textContent = S.a3;
+  document.getElementById('fbaR').textContent = A;
+  document.getElementById('fbb1').textContent = S.b1;
+  document.getElementById('fbb2').textContent = S.b2;
+  document.getElementById('fbb3').textContent = S.b3;
+  document.getElementById('fbbR').textContent = B;
+
+  // 按鈕計數
+  ['a1','a2','a3','b1','b2','b3'].forEach(k=>{
+    document.getElementById('v'+k).textContent = S[k];
+  });
+
+  const lbls=['A 賽場','B 賽場','C 賽場','D 賽場'];
+  document.getElementById('periodDisplay').textContent = lbls[S.period-1]||S.period+' 賽場';
+  document.getElementById('headerTeamA').textContent = S.teamA;
+  document.getElementById('headerTeamB').textContent = S.teamB;
+  document.getElementById('scoreTeamA').textContent  = S.teamA;
+  document.getElementById('scoreTeamB').textContent  = S.teamB;
+  renderTimer(); save();
+}
+
+function pop(id){
+  const el=document.getElementById(id);
+  el.classList.add('pop'); setTimeout(()=>el.classList.remove('pop'),180);
+}
+function save(){}
+
+/* ── SCORE ── */
+function score(key,d){
+  const prev=S[key]; S[key]=Math.max(0,prev+d);
+  if(S[key]===prev) return;
+  if(d>0){
+    if(key==='a1'||key==='b1'){ playGoal(); pop(key==='a1'?'blueScore':'redScore'); }
+    else playFoul();
+  }
+  render(); publish();
+}
+function changePeriod(d){ S.period=Math.max(1,S.period+d); render();publish(); }
+function resetAll(){
+  if(!confirm('確定重置所有比分嗎？')) return;
+  S.a1=S.a2=S.a3=S.b1=S.b2=S.b3=0; S.period=1;
+  resetTimer(true); render();publish(); toast('✅ 比分已重置');
+}
+
+/* ── TIMER ── */
+let timerInterval=null, warned30=false;
+function setDuration(v){
+  const m=Math.max(1,Math.min(99,parseInt(v)||5));
+  document.getElementById('durationInput').value=m;
+  S.timerDuration=m*60;S.timerSec=S.timerDuration;
+  S.timerRunning=false;S.timerStartAt=null;warned30=false;
+  stopTick();renderTimer();save();
+}
+function toggleTimer(){
+  if(S.timerRunning){S.timerSec=calcRem();S.timerRunning=false;S.timerStartAt=null;stopTick();}
+  else{if(S.timerSec<=0)resetTimer(true);S.timerStartAt=Date.now();S.timerRunning=true;startTick();}
+  renderTimer();publish();
+}
+function resetTimer(silent){
+  S.timerSec=S.timerDuration;S.timerRunning=false;S.timerStartAt=null;
+  warned30=false;stopTick();renderTimer();if(!silent)publish();
+}
+function calcRem(){
+  if(!S.timerRunning||!S.timerStartAt) return S.timerSec;
+  return Math.max(0,S.timerSec-Math.floor((Date.now()-S.timerStartAt)/1000));
+}
+function startTick(){
+  stopTick();
+  timerInterval=setInterval(()=>{
+    const rem=calcRem();
+    if(rem<=0){stopTick();S.timerRunning=false;S.timerSec=0;playBuzzer();publish();recordGame();}
+    if(rem===30&&!warned30){warned30=true;playWarn();}
+    renderTimer();
+  },500);
+}
+function stopTick(){if(timerInterval){clearInterval(timerInterval);timerInterval=null;}}
+function renderTimer(){
+  const rem=calcRem();
+  const el=document.getElementById('timerDisplay');
+  el.textContent=String(Math.floor(rem/60)).padStart(2,'0')+':'+String(rem%60).padStart(2,'0');
+  el.className=rem<=10?'danger':rem<=30?'warn':'';
+  const btn=document.getElementById('timerStartBtn');
+  btn.innerHTML=(S.timerRunning?'⏸ 暫停':'▶ 開始')+' <span style="font-size:.58rem;opacity:.55;font-family:monospace;">Space</span>';
+  btn.className='timer-btn '+(S.timerRunning?'pause':'go');
+}
+
+/* ── FULLSCREEN ── */
+function toggleFullscreen(){
+  document.body.classList.toggle('fs-mode');
+  const on=document.body.classList.contains('fs-mode');
+  document.getElementById('fullscreenBtn').textContent=on?'✕ 退出':'⛶ 全螢幕';
+  if(on) document.documentElement.requestFullscreen?.().catch(()=>{});
+  else   document.exitFullscreen?.().catch(()=>{});
+}
+document.addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT') return;
+  const k = e.key.toLowerCase();
+  if(k==='f') toggleFullscreen();
+  if(e.key===' '){e.preventDefault();toggleTimer();}
+  if(e.key==='Escape'&&document.body.classList.contains('fs-mode')){
+    document.body.classList.remove('fs-mode');
+    document.getElementById('fullscreenBtn').textContent='⛶ 全螢幕';
+  }
+  if(k==='w') score('a1',1);
+  if(k==='i') score('b1',1);
+  if(k==='a') score('b3',1);
+  if(k==='d') score('a2',1);
+  if(k==='j') score('a3',1);
+  if(k==='l') score('b2',1);
+  if(k==='r') recordGame();
+});
+
+/* ── COPY LINK ── */
+function copyLink(){
+  if(navigator.clipboard){
+    navigator.clipboard.writeText(location.href).then(()=>
+      toast('✅ 連結已複製！其他裝置開啟同一連結即可自動同步'));
+  } else {
+    const ta=Object.assign(document.createElement('textarea'),{value:location.href});
+    document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();
+    toast('✅ 連結已複製！');
+  }
+}
+
+/* ── TOAST ── */
+let _tt=null;
+function toast(msg){
+  const el=document.getElementById('toast'); el.textContent=msg; el.classList.add('show');
+  clearTimeout(_tt);_tt=setTimeout(()=>el.classList.remove('show'),3500);
+}
+
+/* ══════════════════════════════════════
+   FIREBASE SYNC  (完整重寫，移除所有可能造成靜默失敗的部分)
+   ══════════════════════════════════════ */
+
+/* 攔截 JS 錯誤，顯示在 badge 上方便診斷 */
+window.addEventListener('error', ev=>{
+  const el = document.getElementById('syncBadge');
+  if(el && el.classList.contains('connecting')){
+    el.textContent = '⚠️ JS錯誤: ' + (ev.message||'').slice(0,40);
+    el.className = 'sync-badge error';
+  }
+  console.error('[GlobalError]', ev.message, ev.filename, ev.lineno);
+});
+
+const LS_KEY = 'ds_local_' + gameId;
+let _db, _stateRef, _histRef;
+let isOnline = false, _pubTimer = null, _denied = false;
+
+/* 規則被拒時的排查說明（點徽章可看） */
+function showRulesHelp(code){
+  alert(
+    '【比分無法同步 — 資料庫規則被拒】\n\n' +
+    '錯誤代碼：' + (code||'PERMISSION_DENIED') + '\n\n' +
+    '原因：Firebase 資料庫的「安全規則」拒絕了讀寫，\n' +
+    '通常是「測試模式」的限時規則已經過期。\n\n' +
+    '【最快解法（30 秒）】\n' +
+    '① 開 https://console.firebase.google.com/\n' +
+    '② 選專案 drone-scoreboard-5231d\n' +
+    '③ 左側「Realtime Database」→ 上方「規則 / Rules」\n' +
+    '④ 貼上以下規則後按「發布 / Publish」：\n\n' +
+    '{\n  "rules": {\n    "games": {\n      "$gameId": {\n        ".read": true,\n        ".write": true\n      }\n    }\n  }\n}\n\n' +
+    '⑤ 兩台裝置重新整理，比分即可同步。'
+  );
+}
+
+/* localStorage 備援 */
+function localSave(){
+  try{ localStorage.setItem(LS_KEY, JSON.stringify(
+    {a1:S.a1,a2:S.a2,a3:S.a3,b1:S.b1,b2:S.b2,b3:S.b3,
+     period:S.period,teamA:S.teamA,teamB:S.teamB,
+     timerSec:S.timerSec,timerRunning:S.timerRunning,
+     timerStartAt:S.timerStartAt,timerDuration:S.timerDuration}
+  )); }catch(e){}
+}
+function localSavePendingRecord(rec){
+  try{
+    const q=JSON.parse(localStorage.getItem(LS_KEY+'_q')||'[]');
+    q.push(rec); localStorage.setItem(LS_KEY+'_q',JSON.stringify(q));
+  }catch(e){}
+}
+function flushPendingRecords(){
+  if(!_histRef) return;
+  try{
+    const q=JSON.parse(localStorage.getItem(LS_KEY+'_q')||'[]');
+    if(!q.length) return;
+    q.forEach(r=>_histRef.push(r));
+    localStorage.removeItem(LS_KEY+'_q');
+    toast('☁️ 離線期間的記錄已同步至雲端');
+  }catch(e){}
+}
+
+function setSyncBadge(s, extra){
+  const el=document.getElementById('syncBadge');
+  if(!el) return;
+  const m={
+    connecting:['🟡 連線中...','connecting'],
+    connected: ['🟢 已同步','connected'],
+    remote:    ['🔵 遠端更新','connected'],
+    offline:   ['🔴 離線模式','offline'],
+    error:     ['🔴 連線失敗','error']
+  };
+  const [t,c]=m[s]||m.offline;
+  el.textContent = extra ? t+' '+extra : t;
+  el.className='sync-badge '+c;
+  if(s==='error'){
+    el.style.cursor='pointer';
+    el.onclick=()=>showRulesHelp();
+  } else {
+    el.style.cursor=''; el.onclick=null;
+  }
+}
+
+/* publish：只包含有意義的值，null 改成 0 避免 Firebase 刪除欄位 */
+function publish(){
+  localSave();
+  if(!_stateRef) return;
+  clearTimeout(_pubTimer);
+  _pubTimer = setTimeout(()=>{
+    const payload = {
+      a1:S.a1, a2:S.a2, a3:S.a3,
+      b1:S.b1, b2:S.b2, b3:S.b3,
+      period:S.period,
+      timerSec:S.timerSec,
+      timerRunning:S.timerRunning,
+      timerStartAt:S.timerStartAt || 0,   /* ← null 不能存 Firebase，改 0 */
+      timerDuration:S.timerDuration,
+      teamA:S.teamA, teamB:S.teamB,
+      _ts: Date.now()
+    };
+    _stateRef.set(payload)
+      .then(()=>{ _denied = false; setSyncBadge('connected'); })
+      .catch(err=>{
+        console.error('[Firebase] 寫入失敗:', err.code, err.message);
+        _denied = true;
+        setSyncBadge('error', '點此排查');
+        const el=document.getElementById('syncBadge');
+        if(el){ el.style.cursor='pointer'; el.onclick=()=>showRulesHelp(err.code); }
+        toast('⚠️ 寫入失敗：' + (err.code||err.message) + ' — 點右上徽章看解法');
+      });
+  }, 120);
+}
+
+/* applyRemote：逐欄位明確賦值，避免 Object.assign 帶進奇怪屬性 */
+function applyRemote(data){
+  if(!data) return;
+  try{
+    const wasRunning = S.timerRunning;
+    if(data.a1 !== undefined) S.a1 = data.a1;
+    if(data.a2 !== undefined) S.a2 = data.a2;
+    if(data.a3 !== undefined) S.a3 = data.a3;
+    if(data.b1 !== undefined) S.b1 = data.b1;
+    if(data.b2 !== undefined) S.b2 = data.b2;
+    if(data.b3 !== undefined) S.b3 = data.b3;
+    if(data.period !== undefined) S.period = data.period;
+    if(data.timerSec !== undefined) S.timerSec = data.timerSec;
+    if(data.timerRunning !== undefined) S.timerRunning = data.timerRunning;
+    S.timerStartAt = data.timerStartAt || null;   /* 0 → 還原成 null */
+    if(data.timerDuration !== undefined) S.timerDuration = data.timerDuration;
+    if(data.teamA) S.teamA = data.teamA;
+    if(data.teamB) S.teamB = data.teamB;
+
+    if(S.timerRunning && !wasRunning) startTick();
+    else if(!S.timerRunning && wasRunning) stopTick();
+    else if(S.timerRunning){ stopTick(); startTick(); }
+
+    document.getElementById('durationInput').value = Math.round(S.timerDuration/60);
+    render();
+  }catch(e){ console.error('[applyRemote]', e); }
+}
+
+/* ── 初始化 Firebase（包在 try-catch，任何錯誤都顯示在畫面上） ── */
+setSyncBadge('connecting');
+try{
+  const firebaseConfig = {
+    apiKey: "AIzaSyBQ4QyYvy5PGY1hiXZJxV4Dr4gAt2g6l1Y",
+    authDomain: "drone-scoreboard-5231d.firebaseapp.com",
+    databaseURL: "https://drone-scoreboard-5231d-default-rtdb.asia-southeast1.firebasedatabase.app",
+    projectId: "drone-scoreboard-5231d",
+    storageBucket: "drone-scoreboard-5231d.firebasestorage.app",
+    messagingSenderId: "881579466304",
+    appId: "1:881579466304:web:d8295a34070557569b49a5"
+  };
+  /* 避免重複 init（頁面熱重載等情況） */
+  if(firebase.apps && firebase.apps.length > 0){
+    _db = firebase.app().database();
+  } else {
+    firebase.initializeApp(firebaseConfig);
+    _db = firebase.database();
+  }
+  _stateRef = _db.ref('games/'+gameId+'/state');
+  _histRef  = _db.ref('games/'+gameId+'/history');
+
+  /* 監聽連線狀態 */
+  _db.ref('.info/connected').on('value', snap=>{
+    isOnline = !!snap.val();
+    /* 注意：.info/connected 只代表「連上伺服器」，與規則權限無關。
+       若讀寫已被規則拒絕(_denied)，即使連線成功也不可顯示「已同步」。 */
+    setSyncBadge(isOnline ? (_denied ? 'error' : 'connected') : 'offline', _denied ? '點此排查' : '');
+    if(isOnline) flushPendingRecords();
+  });
+
+  /* 監聽遠端狀態變化 → 套用到本機 */
+  _stateRef.on('value', snap=>{
+    _denied = false;
+    applyRemote(snap.val());
+    setSyncBadge('connected');
+  }, err=>{
+    console.error('[Firebase] 監聽錯誤:', err.code, err.message);
+    _denied = true;
+    setSyncBadge('error', '點此排查');
+    const el=document.getElementById('syncBadge');
+    if(el){ el.style.cursor='pointer'; el.onclick=()=>showRulesHelp(err.code); }
+    toast('⚠️ 監聽失敗：'+err.code+' — 點右上徽章看解法');
+  });
+
+}catch(initErr){
+  console.error('[Firebase] 初始化失敗:', initErr);
+  setSyncBadge('error');
+  toast('⚠️ Firebase 初始化失敗：' + initErr.message);
+}
+
+/* 逾時提示：10 秒仍連線中 → 引導用戶排查 */
+setTimeout(()=>{
+  const el = document.getElementById('syncBadge');
+  if(el && el.classList.contains('connecting')){
+    el.textContent = '⚠️ 連線逾時，點此排查';
+    el.className = 'sync-badge error';
+    el.style.cursor = 'pointer';
+    el.onclick = ()=> alert(
+      '【Firebase 無法連線 — 排查步驟】\n\n' +
+      '① 確認有部署最新程式碼：\n' +
+      '   Terminal → cd ~/Desktop/無人機足球｜計分\n' +
+      '   → ./部署到Firebase.sh\n\n' +
+      '② 確認兩台裝置都開 https://drone-scoreboard-5231d.web.app\n' +
+      '   （不是開本機的 .html 檔案）\n\n' +
+      '③ Firebase 規則已確認 OK（May<June 20 允許讀寫）'
+    );
+  }
+}, 10000);
+
+/* ── QR MODAL ── */
+let qrGenerated = false;
+function openQrModal(){
+  document.getElementById('qrModal').classList.add('open');
+  document.getElementById('qrGameId').textContent = gameId;
+  document.getElementById('roomInput').value = '';
+  const qrEl = document.getElementById('qrcode');
+  qrEl.innerHTML = '';
+  new QRCode(qrEl, {
+    text: location.href, width:180, height:180,
+    colorDark:'#000000', colorLight:'#ffffff', correctLevel: QRCode.CorrectLevel.M
+  });
+  setTimeout(()=>document.getElementById('roomInput').focus(), 200);
+}
+function closeQrModal(e){
+  if(!e || e.target===document.getElementById('qrModal'))
+    document.getElementById('qrModal').classList.remove('open');
+}
+function joinRoom(){
+  const code = document.getElementById('roomInput').value.trim().toUpperCase();
+  if(code.length < 4){ toast('⚠️ 請輸入正確的房間碼'); return; }
+  const u = new URL(location.href);
+  u.searchParams.set('game', code);
+  location.href = u.toString();
+}
+
+/* ── OFFLINE MODAL ── */
+function openOfflineModal(){ document.getElementById('offlineModal').classList.add('open'); }
+function closeOfflineModal(e){
+  if(!e || e.target===document.getElementById('offlineModal'))
+    document.getElementById('offlineModal').classList.remove('open');
+}
+
+/* ── TEAM NAMES ── */
+function editTeam(side){
+  const cur = side==='a' ? S.teamA : S.teamB;
+  const name = prompt((side==='a'?'藍隊':'紅隊') + ' 隊名：', cur);
+  if(name===null) return;
+  const trimmed = name.trim() || cur;
+  if(side==='a') S.teamA=trimmed; else S.teamB=trimmed;
+  render(); publish();
+}
+
+/* ── HISTORY ── */
+function recordGame(){
+  const aF = S.a1-S.a2-S.a3, bF = S.b1-S.b2-S.b3;
+  const rec = {
+    ts: Date.now(), period: S.period,
+    teamA:S.teamA, teamB:S.teamB,
+    a1:S.a1, a2:S.a2, a3:S.a3, aF,
+    b1:S.b1, b2:S.b2, b3:S.b3, bF
+  };
+  if(isOnline && _histRef){
+    _histRef.push(rec)
+      .then(()=>toast('✍️ 本場結果已記錄'))
+      .catch(()=>{ localSavePendingRecord(rec); toast('📴 離線中，記錄暫存本機，上線後自動同步'); });
+  } else {
+    localSavePendingRecord(rec);
+    toast('📴 離線中，記錄暫存本機，上線後自動同步');
+  }
+}
+
+function renderHistory(records){
+  const el = document.getElementById('historyInner');
+  if(!records.length){ el.innerHTML='<div class="history-empty">尚無記錄，計時歸零後自動儲存</div>'; return; }
+  el.innerHTML = records.map(r=>{
+    const d = new Date(r.ts);
+    const time = (d.getMonth()+1)+'/'+(d.getDate())+' '
+      +String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+    const lbls=['A賽場','B賽場','C賽場','D賽場'];
+    const period = lbls[r.period-1]||r.period+'賽場';
+    let winner='draw', wLabel='平手';
+    if(r.aF > r.bF){ winner='blue'; wLabel=(r.teamA||'藍隊')+'勝'; }
+    else if(r.bF > r.aF){ winner='red'; wLabel=(r.teamB||'紅隊')+'勝'; }
+    return `<div class="hist-row">
+      <span class="hist-time">${time}</span>
+      <span class="hist-period">${period}</span>
+      <div class="hist-score">
+        <span class="hist-blue">${r.teamA||'藍隊'} ${r.aF}</span>
+        <span class="hist-detail">(${r.a1}-${r.a2}-${r.a3})</span>
+        <span class="hist-vs">:</span>
+        <span class="hist-red">${r.teamB||'紅隊'} ${r.bF}</span>
+        <span class="hist-detail">(${r.b1}-${r.b2}-${r.b3})</span>
+      </div>
+      <span class="hist-winner ${winner}">${wLabel}</span>
+    </div>`;
+  }).join('');
+}
+
+function toggleHistory(){
+  const panel = document.getElementById('historyPanel');
+  const btn   = document.getElementById('historyBtn');
+  const open  = panel.classList.toggle('open');
+  btn.textContent = open ? '📜 收起' : '📜 歷史';
+  if(open){
+    if(!_histRef){ renderHistory([]); return; }
+    _histRef.limitToLast(30).once('value', snap=>{
+      const records=[];
+      snap.forEach(c=>records.unshift(c.val()));
+      renderHistory(records);
+    });
+  }
+}
+
+/* ── INIT ── */
+render();
+if(S.timerRunning) startTick();
+</script>
+</body>
+</html>
