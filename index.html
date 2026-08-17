@@ -60,7 +60,7 @@
     #fullscreenBtn { background:var(--sf2); border:1px solid var(--bdr); color:var(--muted);
       padding:4px 9px; border-radius:6px; cursor:pointer; font-size:.68rem; transition:all .12s; }
     #fullscreenBtn:hover { background:var(--bdr); color:var(--text); }
-    #musicBtn.active { background:#1d4ed8; color:#fff; border-color:#2563eb; }
+    #musicBtn.active, #musicBtn2.active { background:#1d4ed8; color:#fff; border-color:#2563eb; }
 
     /* ── TIMER BAR ── */
     .timer-bar { flex-shrink:0; background:var(--sf2); border-bottom:1px solid var(--bdr);
@@ -379,7 +379,8 @@
     <span class="team-tag red" id="headerTeamB" onclick="editTeam('b')" title="點擊修改隊名">紅隊</span>
   </div>
   <div id="syncBadge" class="sync-badge connecting">📡 連線中...</div>
-  <button id="musicBtn" class="icon-btn" onclick="toggleMusic()" title="背景音樂 開/關">🎵</button>
+  <button id="musicBtn" class="icon-btn" onclick="toggleMusic(0)" title="背景音樂①　任務主題曲　開/關">🎵</button>
+  <button id="musicBtn2" class="icon-btn" onclick="toggleMusic(1)" title="背景音樂②　決鬥曲　開/關">🎶</button>
   <button id="fullscreenBtn" onclick="toggleFullscreen()">⛶ 全螢幕 <span style="font-size:.58rem;opacity:.55;font-family:monospace;">F</span></button>
 </header>
 <div id="ytPlayer" style="position:fixed;top:-9999px;left:-9999px;width:1px;height:1px;"></div>
@@ -1130,15 +1131,15 @@ function toggleHistory(){
 }
 
 /* ── 背景音樂（YouTube） ── */
-const YT_VIDEO_ID = 'XAYhNHhxN0A';
-let ytPlayer = null, ytReady = false, musicOn = false;
+const MUSIC_TRACKS = ['XAYhNHhxN0A', 'TciMHHSlyyc'];   // 0：任務主題曲　1：決鬥曲
+let ytPlayer = null, ytReady = false, musicTrack = -1, loadedTrack = 0;   // musicTrack -1 = 沒在播
 function onYouTubeIframeAPIReady(){
   ytPlayer = new YT.Player('ytPlayer', {
-    videoId: YT_VIDEO_ID,
-    playerVars: { autoplay:0, controls:0, loop:1, playlist:YT_VIDEO_ID },
+    videoId: MUSIC_TRACKS[0],
+    playerVars: { autoplay:0, controls:0 },
     events: {
       onReady: ()=>{ ytReady = true; },
-      onStateChange: e=>{ if(e.data===YT.PlayerState.ENDED) ytPlayer.playVideo(); }
+      onStateChange: e=>{ if(e.data===YT.PlayerState.ENDED){ ytPlayer.seekTo(0); ytPlayer.playVideo(); } }
     }
   });
 }
@@ -1147,11 +1148,18 @@ function onYouTubeIframeAPIReady(){
   tag.src = 'https://www.youtube.com/iframe_api';
   document.head.appendChild(tag);
 })();
-function toggleMusic(){
+function toggleMusic(i){
   if(!ytReady){ toast('⏳ 音樂載入中，請稍候再試'); return; }
-  musicOn = !musicOn;
-  if(musicOn) ytPlayer.playVideo(); else ytPlayer.pauseVideo();
-  document.getElementById('musicBtn').classList.toggle('active', musicOn);
+  if(musicTrack === i){                  // 再按同一顆 → 暫停
+    ytPlayer.pauseVideo();
+    musicTrack = -1;
+  } else {                               // 換另一首（或從停止開始播）
+    if(loadedTrack !== i){ ytPlayer.loadVideoById(MUSIC_TRACKS[i]); loadedTrack = i; }
+    else ytPlayer.playVideo();
+    musicTrack = i;
+  }
+  document.getElementById('musicBtn').classList.toggle('active', musicTrack===0);
+  document.getElementById('musicBtn2').classList.toggle('active', musicTrack===1);
 }
 
 /* ── INIT ── */
